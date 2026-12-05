@@ -1,110 +1,174 @@
-# Notebooks: Bank Customer Churn
+# Python Model Comparison & Final Evaluation
 
-Step-by-step notebooks for the bank churn project. Each one explains what it does and why, then runs the code. Run them **in order**, from this folder.
+## Customer Churn Prediction & Retention Intelligence
 
-> **Data:** public bank-customer sample dataset (`Churn_Modelling`), widely considered simulated. It is not a real bank.
-> **Reading the results:** everything here is an *association*, not a cause. `Balance` is money held, not bank revenue. Money figures in the scenario cells are **assumptions**, not measured results.
+### 1. Objective
 
----
+The objective of this notebook is to compare machine learning classification models, select the best-performing model and evaluate its ability to identify bank customers who are likely to leave.
 
-## Notebook order
+The target variable is `Exited`:
+- `0` – Customer retained
+- `1` – Customer churned
 
-| # | Notebook | What it does | Reads | Writes |
-|---|---|---|---|---|
-| 01 | `01_data_loading_and_cleaning.ipynb` | Checks missing values, hidden zeros, duplicates, churn rate, ranges, and the zero-balance group. Drops `RowNumber` and `Surname`. Ends with a cleaning decision log | `../data/raw/bank_churn.csv` | `../data/processed/bank_clean.csv` |
-| 02 | `02_eda.ipynb` | Churn rate by group (always with counts), distributions, age pattern, country x activity heat-map, correlations | `bank_clean.csv` | `../images/eda_*.png` (4 charts) |
-| 03 | `03_statistical_tests.ipynb` | Chi-square with Cramér's V, Mann-Whitney with effect size, confidence intervals for small groups, salary test | `bank_clean.csv` | none |
-| 04 | `04_feature_engineering.ipynb` | Builds 5 features and tests whether each one helps (training data only) | `bank_clean.csv` | none (a keep/drop decision table to fill in) |
-| 05 | `05_modeling.ipynb` | Leakage-safe split, 4 models with cross-validation, threshold from out-of-fold predictions, one holdout test, lift/gain, calibration, assumption-based cost scenario, exports | `../data/raw/bank_churn.csv` | `../data/processed/scored_customers.csv`, `lift_table.csv`, `model_comparison.csv`, `permutation_importance.csv`, `holdout_metrics.csv` |
-| 06 | `06_fairness_and_explainability.ipynb` | Subgroup results by gender, country, and age band; with/without protected attributes; state-variable check; proxy check; feature importance; per-customer explanation | rebuilds the model from raw data (or reuses notebook 05's variables) | `../reports/fairness_by_group.csv`, `fairness_gaps.csv` |
+The dataset contains 10,000 customer records, with an approximate churn rate of 20.4%.
 
-**One-file alternative:** `../python/bank_churn_pipeline.py` reproduces notebooks 05 and 06 and writes every file above plus the fairness and scenario tables. Use the notebooks to learn and explain; use the script for a clean, repeatable run.
+### 2. Models Compared
 
----
+Four models were evaluated using 5-fold Stratified Cross-Validation:
 
-## Setup
+1. Baseline Classifier
+2. Logistic Regression
+3. Random Forest
+4. HistGradientBoosting
 
-```bash
-python -m venv venv
-source venv/bin/activate            # Windows: venv\Scripts\activate
-pip install pandas numpy matplotlib seaborn scikit-learn scipy jupyter
-pip freeze > ../requirements.txt
-jupyter lab
-```
-Optional: `pip install shap` (only for the optional SHAP cell in notebook 06).
+**Model Comparison Results**
 
-**Expected folder layout**
-```
-bank-customer-churn/
-├── data/raw/bank_churn.csv        <- put the dataset here
-├── data/processed/                <- created by the notebooks
-├── images/                        <- created by notebook 02
-├── reports/                       <- created by notebook 06
-├── notebooks/                     <- you are here
-└── python/
-```
-All paths in the notebooks are relative (`../data/...`), so **start Jupyter from the `notebooks/` folder** (or open the notebook so its working directory is this folder).
+| Model | ROC-AUC | PR-AUC | Recall | Precision | PR-AUC Std |
+|---|---:|---:|---:|---:|---:|
+| Baseline | 0.500 | 0.204 | 0.000 | 0.000 | 0.000 |
+| Logistic Regression | 0.843 | 0.649 | 0.746 | 0.466 | 0.020 |
+| Random Forest | 0.858 | 0.679 | 0.707 | 0.518 | 0.022 |
+| HistGradientBoosting | **0.863** | **0.699** | 0.730 | **0.521** | 0.024 |
 
----
+### 3. Selected Model
 
-## Rules the notebooks follow
+**Selected Model: HistGradientBoosting**
 
-1. **Split before learning anything.** Imputing, scaling, and encoding live inside a `Pipeline`, so test-set information never leaks into training.
-2. **Choose models and the threshold from training data only** (cross-validation and out-of-fold predictions).
-3. **Use the test set once**, at the end.
-4. **Judge models with PR-AUC, recall, precision, and lift**, not accuracy. About 1 in 5 customers churn, so "nobody churns" is right about 4 times in 5 and catches no one.
-5. **Show the count beside every rate.** Small groups give noisy numbers.
-6. **Fixed seed** (`SEED = 42`), so reruns give the same numbers.
+HistGradientBoosting achieved the highest cross-validation PR-AUC of 0.699 among the tested machine learning models.
 
-## Names that must match across notebooks, script, and Power BI
+- Selected threshold: **0.615**
+- Threshold selection method: Training out-of-fold predictions
+- Cross-validation: 5-fold StratifiedKFold
+- Random state: 42
 
-| Item | Value |
-|---|---|
-| Engineered columns | `HasZeroBalance`, `BalanceToSalary`, `AgeBand`, `ProductsGroup`, `TenureYoungAccount` |
-| Age bands | `<30`, `30-39`, `40-49`, `50-59`, `60+` |
-| Target | `Exited` (1 = left the bank) |
-| Split variables | `X_tr, X_te, y_tr, y_te` (lowercase) |
-| Split text in the scored file | `train (out-of-fold)` and `test (holdout)` |
+PR-AUC was selected as the primary model-selection metric because the churn dataset is imbalanced.
 
-If you rename or drop a feature in notebook 04, change it in 05 and 06, the script, and the Power BI queries, then rerun everything.
+### 4. Final Holdout Performance
 
----
+The selected model was evaluated on a separate 20% holdout test dataset.
 
-## Results (fill in from your own run; do not copy numbers from anywhere else)
+| Metric | Result |
+|---|---:|
+| ROC-AUC | **0.866** |
+| PR-AUC | **0.714** |
+| Precision | 0.600 |
+| Recall | 0.649 |
+| F1-score | 0.623 |
+| Base Churn Rate | 0.204 |
+| Decision Threshold | 0.615 |
 
-| Item | Your value |
-|---|---|
-| Customers / churn rate | |
-| "Nobody churns" accuracy | |
-| Best model (cross-validated PR-AUC) | |
-| Threshold and how it was chosen | out-of-fold training predictions |
-| Holdout ROC-AUC / PR-AUC | |
-| Holdout precision / recall (and base rate) | |
-| Top 10% / 20% of customers reach what share of churners | |
-| Fairness: largest selection-rate gap vs. base-rate gap | |
-| With vs. without `Gender` / `Geography` | |
-| Without activity and product variables | |
+**Interpretation:**
 
----
+- ROC-AUC of 0.866 indicates good ranking ability.
+- PR-AUC of 0.714 shows useful performance in identifying the minority churn class.
+- Precision of 60% means 60% of customers flagged by the model actually churned.
+- Recall of 64.9% means the model identified approximately 64.9% of actual churners.
 
-## Troubleshooting
+### 5. Confusion Matrix
 
-| Problem | Likely cause | Fix |
-|---|---|---|
-| `FileNotFoundError` for the CSV | Notebook started from the wrong folder | Start Jupyter inside `notebooks/` or fix the path at the top |
-| `FileNotFoundError` for `bank_clean.csv` | Notebook 01 not run | Run 01 first |
-| `NameError: y_tr` (or `X_te`, `p`) | Notebook 05's variables are missing, or the lowercase aliases weren't created | Run notebook 05 first; if you use your own copy with `Y_tr`/`Y_te`, add `y_tr, y_te = Y_tr, Y_te` after the split |
-| `KeyError: 'ProductsGroup'` or `'TenureYoungAccount'` | Different column names in an older version | Use the names in the table above |
-| Age band counts look off | Bin edges that include the upper edge (`[0, 30, 40, ...]`) mislabel ages 30, 40, ... | Use `[0, 29, 39, 49, 59, 120]` |
-| "Baseline" precision warning | The baseline never predicts a churner | Harmless; it's expected |
-| Notebook 05 or 06 is slow | Random forest and repeated cross-validation | Normal (about a minute or more); reduce `n_estimators` while testing |
+| Actual / Predicted | Not Churn | Churn |
+|---|---:|---:|
+| Not Churn | 1,417 | 176 |
+| Churn | 143 | 264 |
 
----
+**Results:**
+- True Negative: 1,417
+- False Positive: 176
+- False Negative: 143
+- True Positive: 264
 
-## Limitations (also state these in the project README)
+The model correctly identified 264 customers who actually churned.
 
-- Single snapshot: no dates, so no trend, drift, or time-based validation.
-- No exit reasons, costs, or revenue: *why* customers leave, money saved, and the effect of any offer **cannot be calculated from this data**. A holdout A/B test would be needed.
-- `IsActiveMember` and `NumOfProducts` may describe customers who are already leaving, so the model may be better at spotting late than early.
-- Gender, geography, and age are sensitive attributes. The fairness notebook measures gaps and documents a decision; it does not prove the model is "fair", and it is not legal advice.
-- Predicted probabilities are inflated by `class_weight="balanced"`. Use them for ranking unless you calibrate them.
+### 6. Top 10 Feature Importance
+
+Permutation importance was used to understand which features contributed most to model performance.
+
+| Rank | Feature | Importance |
+|---:|---|---:|
+| 1 | Age | 0.244586 |
+| 2 | ProductsGroup | 0.209157 |
+| 3 | NumOfProducts | 0.167404 |
+| 4 | IsActiveMember | 0.095718 |
+| 5 | Geography | 0.050265 |
+| 6 | Balance | 0.041272 |
+| 7 | Gender | 0.006993 |
+| 8 | BalanceToSalary | 0.004699 |
+| 9 | Tenure | 0.002883 |
+| 10 | HasCrCard | 0.000653 |
+
+**Key Findings:**
+
+- Age was the most important feature.
+- Number of products and product grouping were also influential.
+- Customer activity and geography contributed to prediction performance.
+- HasCrCard showed very low permutation importance.
+
+These results indicate predictive usefulness, not proof of causation.
+
+### 7. Lift and Gain Analysis
+
+The holdout dataset contains 2,000 customers, divided into ten groups of 200 customers each, ranked by predicted churn probability.
+
+| Decile | Customers | Churners | Cumulative Gain | Lift |
+|---:|---:|---:|---:|---:|
+| 1 | 200 | 166 | 0.408 | 4.079 |
+| 2 | 200 | 88 | 0.624 | 2.162 |
+| 3 | 200 | 50 | 0.747 | 1.229 |
+| 4 | 200 | 36 | 0.835 | 0.885 |
+| 5 | 200 | 23 | 0.892 | 0.565 |
+| 6 | 200 | 16 | 0.931 | 0.393 |
+| 7 | 200 | 9 | 0.953 | 0.221 |
+| 8 | 200 | 10 | 0.978 | 0.246 |
+| 9 | 200 | 5 | 0.990 | 0.123 |
+| 10 | 200 | 4 | 1.000 | 0.098 |
+
+**Business Interpretation:**
+
+The highest-risk 10% of customers contained 166 of the 407 actual churners in the holdout dataset.
+
+This represents approximately 40.8% of all actual churners.
+
+The bank could use this ranking to prioritize customer retention campaigns.
+
+### 8. Generated Output Files
+
+The pipeline generated the following files:
+
+**data/processed/**
+- `Bank_churn_prediction.csv`
+- `scored_customers.csv`
+- `model_comparison.csv`
+- `holdout_metrics.csv`
+- `permutation_importance.csv`
+- `lift_table.csv`
+
+### 9. Tools and Technologies
+
+- Python
+- Pandas
+- NumPy
+- Scikit-learn
+- Matplotlib
+- Jupyter Notebook
+- Machine Learning
+- Classification Evaluation
+- Cross-Validation
+- Permutation Importance
+- Lift and Gain Analysis
+
+### 10. Final Conclusion
+
+HistGradientBoosting was selected as the best-performing model based on cross-validation PR-AUC.
+
+The final holdout evaluation achieved:
+- ROC-AUC: 0.866
+- PR-AUC: 0.714
+- Precision: 60%
+- Recall: 64.9%
+- F1-score: 0.623
+
+The lift analysis showed that the highest-risk 10% of customers contained approximately 40.8% of actual churners in the test dataset.
+
+The model can support data-driven customer retention strategies by helping prioritize customers who may be at risk of leaving.
+
+**Note:** The model predicts churn risk; it does not guarantee customer retention or actual financial savings. Feature importance does not establish causation.
